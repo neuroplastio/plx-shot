@@ -1,0 +1,77 @@
+[package]
+name = "plx-shot"
+description = "plx shot: a picture of a pane, as a plx plugin"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# What plx-shot is a plugin by: the SDK for plugin protocol 0.6.
+plx = { git = "https://github.com/neuroplastio/plx-rust", rev = "1749fe0a789b06ca7f6f7bffab227f1ba73d94ad", version = "0.6" }
+# The surfaces, and the fonts (deps/, made by scripts/deps.sh).
+hotty-blitz = { path = "deps/hotty-blitz/crates/hotty-blitz" }
+# The protocol: the revision hotty-blitz pins.
+hotty = { git = "https://github.com/neuroplastio/hotty-rs", rev = "1e5f3cc3d4e613be782603902067dac44c28d785", version = "0.12", default-features = false, features = ["zlib"] }
+# What draws the cells, as hotty-blitz brings it.
+parley = { version = "0.13", default-features = false, features = ["std"] }
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "png", "text", "u8_pipeline", "multithreading"] }
+# The system's fonts, where it has fontconfig: opened when it is there, so
+# that a machine without it runs plx-shot on the fonts it carries.
+fontique = { version = "0.13", default-features = false, features = ["system", "fontconfig-dlopen"] }
+png = "0.18"
+libc = "0.2"
+# What plx-shot says to its own controller.
+rmp = "0.8"
+unicode-segmentation = "1.13"
+unicode-width = "0.2"
+vte = "0.15"
+
+[dev-dependencies]
+serde_json = "1"
+
+# Cargo reads patches from the workspace it builds alone, so these are
+# hotty-blitz's own (its Cargo.toml says why each is there).
+[patch."https://github.com/DioxusLabs/blitz"]
+blitz-dom = { path = "deps/blitz/packages/blitz-dom" }
+blitz-html = { path = "deps/blitz/packages/blitz-html" }
+blitz-paint = { path = "deps/blitz/packages/blitz-paint" }
+blitz-traits = { path = "deps/blitz/packages/blitz-traits" }
+debug_timer = { path = "deps/blitz/packages/debug_timer" }
+stylo_taffy = { path = "deps/blitz/packages/stylo_taffy" }
+
+[patch."https://github.com/DioxusLabs/anyrender"]
+anyrender = { path = "deps/anyrender/crates/anyrender" }
+anyrender_vello_cpu = { path = "deps/anyrender/crates/anyrender_vello_cpu" }
+anyrender_svg = { path = "deps/anyrender/crates/anyrender_svg" }
+
+[patch."https://github.com/DioxusLabs/taffy"]
+taffy = { path = "deps/taffy" }
+
+[patch.crates-io]
+usvg = { path = "deps/resvg/crates/usvg" }
+svgtypes = { path = "deps/resvg/crates/svgtypes" }
+parley = { path = "deps/parley/parley" }
+fontique = { path = "deps/parley/fontique" }
+parley_engine = { path = "deps/parley/parley_engine" }
+parley_data = { path = "deps/parley/parley_data" }
+parley_emoji = { path = "deps/parley/parley_emoji" }
+vello_cpu = { path = "deps/vello_cpu/vello_cpu" }
+glifo = { path = "deps/vello_cpu/glifo" }
+vello_common = { path = "deps/vello_cpu/vello_common" }
+
+stylo = { path = "deps/stylo/style" }
+stylo_traits = { path = "deps/stylo/style_traits" }
+stylo_atoms = { path = "deps/stylo/stylo_atoms" }
+stylo_static_prefs = { path = "deps/stylo/stylo_static_prefs" }
+stylo_dom = { path = "deps/stylo/stylo_dom" }
+stylo_derive = { path = "deps/stylo/style_derive" }
+stylo_malloc_size_of = { path = "deps/stylo/malloc_size_of" }
+selectors = { path = "deps/stylo/selectors" }
+servo_arc = { path = "deps/stylo/servo_arc" }
+to_shmem = { path = "deps/stylo/to_shmem" }
+to_shmem_derive = { path = "deps/stylo/to_shmem_derive" }
+
+[profile.release]
+lto = "thin"
+debug = false

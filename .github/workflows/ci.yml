@@ -1,0 +1,97 @@
+# CI: rustfmt, clippy and the tests; then the packages for every platform, made
+# on Linux, and each of them run on a machine of its own platform. The Linux
+# ones run in Debian 11 too, whose glibc, 2.31, is the oldest they say they
+# take.
+#
+# GitHub's hosted runners. Never a self-hosted runner here, since a pull
+# request from anyone would run its code on it.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-${{ hashFiles('Cargo.lock', 'mise.toml', 'scripts/deps.sh') }}
+      # git am needs a committer for the temporary dependency forks.
+      - run: sh scripts/deps.sh
+        env:
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      - run: cargo fmt --check
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo test --release --locked
+
+  package:
+    # Release destination from infra. CI only builds and tests the archives.
+    # It has no OIDC permission and never assumes this role.
+    env:
+      AWS_ROLE_ARN: arn:aws:iam::816026731201:role/github-pkg-publish-plx-plugins-shot
+      WRITE_KEYS: 'plx/plugins/shot/dev/*'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: package-${{ hashFiles('Cargo.lock', 'mise.toml', 'scripts/deps.sh') }}
+      # git am needs a committer for the temporary dependency forks.
+      - run: sh scripts/deps.sh
+        env:
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      - name: Check the package destination
+        run: |
+          project="plx/plugins/$(jq -er '.id | split("/") | last' plx.plugin.json)"
+          test "$WRITE_KEYS" = "$project/dev/*"
+      # Checks each one's contents, machine and glibc too (check.sh).
+      - run: PLX_SHOT_VERSION=$(scripts/release/name.sh) scripts/release/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: packages
+          path: out/*.tar.gz
+          if-no-files-found: error
+
+  smoke:
+    name: runs on ${{ matrix.platform }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux_amd64, os: ubuntu-latest }
+          - { platform: linux_arm64, os: ubuntu-24.04-arm }
+          - { platform: darwin_arm64, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages
+          path: out
+      - run: sh scripts/release/smoke.sh out/plx-shot_${{ matrix.platform }}.tar.gz
+      - if: runner.os == 'Linux'
+        run: docker run --rm --network none -v "$PWD:/shot:ro" debian:11-slim sh /shot/scripts/release/smoke.sh /shot/out/plx-shot_${{ matrix.platform }}.tar.gz

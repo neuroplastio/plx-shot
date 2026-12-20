@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "neuroplastio/shot",
+  "title": "Shot",
+  "summary": "Save a picture of a pane: plx shot",
+  "icon": "camera",
+  "api": "0.6",
+  "scopes": ["panes.read"],
+  "platforms": ["darwin/arm64", "linux/amd64", "linux/arm64"]
+}
