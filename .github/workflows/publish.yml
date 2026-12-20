@@ -1,0 +1,75 @@
+# First dev publication only. The workflow takes no user-supplied code or
+# release coordinates. The three archives come from the reviewed CI run.
+name: Publish Shot to dev
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency: shot-dev
+jobs:
+  publish:
+    if: github.repository == 'neuroplastio/plx-shot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      AWS_ROLE_ARN: arn:aws:iam::816026731201:role/github-pkg-publish-plx-plugins-shot
+      BUCKET: neuroplastio-pkg
+      WRITE_KEYS: 'plx/plugins/shot/dev/*'
+      COMMIT: 84251dcdc6fb1e28798ce050a964f29b15a949a7
+      CI_RUN: '50685265781'
+      ARCHIVE: '17391150147'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: neuroplastio/engram
+          ref: 43e4346abff110fbdcd0e8e3f352f56ad6157d43
+          path: publisher
+          persist-credentials: false
+      - name: Verify the tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" |
+            jq -e --arg sha "$COMMIT" '.head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARCHIVE/zip" > packages.zip
+          echo '8210cf178e8f48d28d2a812ffc4d61eb971dce3d7101e8896fce8080b5758bb0  packages.zip' | sha256sum -c -
+          unzip -q packages.zip -d out
+          go -C publisher build -o "$RUNNER_TEMP/engram" ./cmd/engram
+          for p in linux_amd64 linux_arm64 darwin_arm64; do scripts/release/check.sh "$p"; done
+          cp plx.plugin.json out/
+          jq --arg sha "$COMMIT" --arg version "$(scripts/release/name.sh)" '
+            {history:1,project:"plx/plugins/shot",track:"dev",issued:(now|todate),
+             expires:(now+90*86400|todate),withdrawn:[],
+             targets:[{commit:$sha,version:$version,platforms,id,api,scopes}]}' plx.plugin.json > out/plx.history.json
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Sign and initialize the empty dev channel
+        run: |
+          set -euo pipefail
+          prefix=plx/plugins/shot/dev
+          test "$WRITE_KEYS" = "$prefix/*"
+          test "$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$prefix/" --no-paginate --max-keys 1 --query KeyCount --output json)" = 0
+          "$RUNNER_TEMP/engram" publish --dir repo --kms alias/release-signing \
+            --project plx/plugins/shot --channel dev --commit "$COMMIT" \
+            --version "$(scripts/release/name.sh)" --time "$(git show -s --format=%cI HEAD)" \
+            plx-shot/linux/amd64=out/plx-shot_linux_amd64.tar.gz \
+            plx-shot/linux/arm64=out/plx-shot_linux_arm64.tar.gz \
+            plx-shot/darwin/arm64=out/plx-shot_darwin_arm64.tar.gz \
+            plx.plugin.json/any/any=out/plx.plugin.json plx.history.json/any/any=out/plx.history.json
+          # Never replace an existing object. Expose the head last.
+          cd "repo/$prefix"
+          for file in builds/"$COMMIT"/* latest/* journal head; do
+            cache='public, max-age=60'
+            if [[ $file == builds/* ]]; then cache='public, max-age=31536000, immutable'; fi
+            aws s3api put-object --bucket "$BUCKET" --key "$prefix/$file" --body "$file" \
+              --cache-control "$cache" --if-none-match '*' >/dev/null
+          done
